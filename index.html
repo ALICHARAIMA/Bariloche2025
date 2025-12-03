@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Bariloche 2025 🏔️</title>
+    
+    <!-- 1. ESTILOS Y FUENTES -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;800&display=swap" rel="stylesheet">
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+
+    <style>
+        body { 
+            font-family: 'Outfit', sans-serif; 
+            background: linear-gradient(to bottom right, #f0f9ff, #fff7ed);
+            min-height: 100vh;
+            -webkit-tap-highlight-color: transparent;
+        }
+        .birthday-mode { background: linear-gradient(135deg, #fff1eb 0%, #ace0f9 100%); }
+        .loader { border: 3px solid #f3f3f3; border-top: 3px solid #0ea5e9; border-radius: 50%; width: 20px; height: 20px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        .glass-nav {
+            background: rgba(255, 255, 255, 0.85);
+            backdrop-filter: blur(12px);
+            border-top: 1px solid rgba(255, 255, 255, 0.5);
+            box-shadow: 0 -4px 20px rgba(0,0,0,0.02);
+        }
+        
+        /* Estilo base para tarjetas en tab de Itinerario/Info */
+        .card-vacation {
+            background: white;
+            border-radius: 1.25rem;
+            box-shadow: 0 4px 15px rgba(14, 165, 233, 0.05);
+            border: 1px solid rgba(255, 255, 255, 0.6);
+        }
+
+        /* ESTILOS ESPECÍFICOS PARA EL TAB DE GASTOS (GLASS MORPHISM) */
+        .bg-bariloche-gastos {
+            /* Usamos una imagen de Bariloche genérica aquí */
+            background-image: url('https://images.unsplash.com/photo-1534234828563-0250785a8c2d?q=80&w=2574&auto=format&fit=crop');
+            background-size: cover;
+            background-position: center;
+            background-attachment: fixed;
+            padding-top: 2rem; /* Espacio para el header fijo */
+            padding-bottom: 7rem; /* Espacio para el nav fijo */
+        }
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.75);
+            backdrop-filter: blur(16px);
+            -webkit-backdrop-filter: blur(16px);
+            border: 1px solid rgba(255, 255, 255, 0.5);
+            box-shadow: 0 8px 32px 0 rgba(31, 38, 135, 0.15);
+        }
+        .custom-input {
+            background: rgba(255, 255, 255, 0.5);
+            border: 1px solid rgba(255, 255, 255, 0.6);
+            transition: all 0.3s ease;
+        }
+        .custom-input:focus {
+            background: white;
+            box-shadow: 0 0 0 3px rgba(164, 202, 254, 0.5);
+            border-color: #60a5fa;
+        }
+        .user-radio:checked + div {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+        }
+
+        /* ESTILO DE ACORDEÓN PARA ITINERARIO Y AHORA INFO */
+        .accordion-content { transition: all 0.3s ease-in-out; max-height: 0; opacity: 0; overflow: hidden; }
+        .accordion-content.open { max-height: 500px; opacity: 1; margin-top: 1rem; }
+
+        [x-cloak] { display: none !important; }
+    </style>
+
+    <!-- 2. LIBRERÍAS -->
+    <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/9.6.1/firebase-firestore-compat.js"></script>
+
+    <!-- 3. LÓGICA -->
+    <script>
+        // ESTA CONFIGURACIÓN DEBE COINCIDIR CON TU PROYECTO DE FIREBASE
+        const firebaseConfig = {
+            apiKey: "AIzaSyCoy21VqxwYD41SRnj8KUo46q-9IiSBTks",
+            authDomain: "bariloche2025.firebaseapp.com",
+            projectId: "bariloche2025",
+            storageBucket: "bariloche2025.firebasestorage.app",
+            messagingSenderId: "140474717538",
+            appId: "1:140474717538:web:4993b48e7720f858d6883b",
+            measurementId: "G-GP1JNHD4TV"
+        };
+        
+        const EXPENSE_COLLECTION = "gastos_bariloche";
+        const PERSONAS = ['Albert', 'Haydee', 'Romi', 'Ali'];
+
+        // MAPEO DE COLORES PARA CADA PERSONA
+        const PERSONA_COLORS = {
+            Albert: { background: 'bg-gradient-to-tr from-sky-400 to-blue-600', text: 'text-blue-600' }, // Hombre - Azul
+            Haydee: { background: 'bg-gradient-to-tr from-fuchsia-400 to-purple-600', text: 'text-purple-600' }, // Mujer - Violeta
+            Romi: { background: 'bg-gradient-to-tr from-pink-400 to-rose-600', text: 'text-rose-600' }, // Mujer - Rosa
+            Ali: { background: 'bg-gradient-to-tr from-emerald-400 to-teal-600', text: 'text-teal-600' } // Hombre - Verde/Teal
+        };
+
+        let db;
+        try {
+            if (!firebase.apps.length) firebase.initializeApp(firebaseConfig);
+            db = firebase.firestore();
+        } catch (e) { console.error("Error Firebase:", e); }
+
+        document.addEventListener('alpine:init', () => {
+            Alpine.data('appData', () => ({
+                tab: 'itinerario',
+                loading: false,
+                isBirthday: false,
+                notification: null, 
+                nuevoGasto: { concepto: '', monto: '', pagador: 'Ali' }, 
+                gastoEditandoId: null,
+                gastos: [],
+                // ITINERARIO OPTIMIZADO (Cumpleaños cambiado al MIE 10)
+                itinerario: [
+                    { 
+                        fecha: 'DOM 07', titulo: 'La Llegada', icon: 'plane-landing', color: 'bg-blue-100 text-blue-600', open: false, 
+                        actividades: [
+                            '19:45 ✈️ Vuelo AEP', 
+                            '22:10 🛬 Llegada BRC', 
+                            '22:45 🚙 Recogida del vehículo Hertz en el aeropuerto.', 
+                            '23:30 🏠 Asentamiento en la cabaña. Priorizar desempacar y organizar las provisiones.',
+                            '🍽️ Cena tranquila en el alojamiento o alrededores. **Regreso Temprano (22:00h):** Día de viaje.'
+                        ] 
+                    },
+                    { 
+                        fecha: 'LUN 08', titulo: 'Circuito Chico', icon: 'mountain', color: 'bg-emerald-100 text-emerald-600', open: false, 
+                        actividades: [
+                            '⛰️ **Ascenso al Cerro Campanario** - Sube en aerosilla para obtener la mejor vista panorámica 360º de la zona. Confitería en la cima.', 
+                            '🌲 **Recorrido Circuito Chico** - Viaje escénico de 60 km que bordea el Nahuel Huapi. Ideal para hacer paradas fotográficas por la mañana y tarde.', 
+                            '⚓ **Paseo Puerto Pañuelo** - Visita el muelle de donde parten las excursiones lacustres. Lugar estratégico para caminar y estirar las piernas.',
+                            '🍻 **Cena en Colonia Suiza / Centro** - Regreso por Av. Bustillo para cenar. **Regreso Temprano (22:00h):** Elegir opciones de cena cerca del Centro Cívico o Colonia Suiza.'
+                        ] 
+                    },
+                    { 
+                        fecha: 'MAR 09', titulo: 'Ruta 7 Lagos (VLA)', icon: 'road-horizon', color: 'bg-cyan-100 text-cyan-600', open: false, 
+                        actividades: [
+                            '🛣️ **Inicio Ruta 40 Norte** - Viaje por la famosa Ruta de los Siete Lagos, disfrutando de las paradas panorámicas en lagos (Espejo, Correntoso y Villarino).', 
+                            '🏘️ **Tiempo libre en Villa La Angostura** - Explora el centro de este pueblo de arquitectura alpina. **Almuerzo:** Variada gastronomía de montaña.', 
+                            '🌲 **Paseo: Bosque de Arrayanes** - Visita (a pie o en catamarán) la península de Quetrihué si el tiempo lo permite.', 
+                            '↩️ **Regreso a Bariloche** - Vuelta por la RN 40. **Regreso Temprano (22:00h):** Deben salir de VLA a más tardar a las 18:30h.'
+                        ] 
+                    },
+                    // DÍA 4: MIE 10 - NUEVO DÍA DE CUMPLEAÑOS (Actividades de Catedral & Lagos del Sur)
+                    { 
+                        fecha: 'MIE 10', titulo: '¡Cumpleaños de Haydee! 🎂', icon: 'cake', color: 'bg-pink-100 text-pink-600', open: false, 
+                        actividades: [
+                            '🎂 **Desayuno Festivo** - ¡Celebración especial en la mañana!', 
+                            '🏔️ **Visita al Cerro Catedral (Mañana)** - Subir a las aerosillas o hacer un pequeño trekking en la montaña (temporada baja). Base con servicios de comidas rápidas.', 
+                            '🌊 **Lago Gutiérrez y Mascardi (Tarde)** - Exploración de la zona de lagos cercanos a la cabaña (Rutas de fácil acceso).', 
+                            '🥂 **Cena de Cumpleaños** - Cena especial en Bariloche. **Regreso Temprano (22:00h):** Cenar en el centro o cerca de la Av. Bustillo.'
+                        ] 
+                    },
+                    // DÍA 5: JUE 11 - VILLA TRAFUL (Actividades del antiguo MIE 10)
+                    { 
+                        fecha: 'JUE 11', titulo: 'Excursión Larga: Villa Traful', icon: 'tree-palm', color: 'bg-indigo-100 text-indigo-600', open: false, 
+                        actividades: [
+                            '🚙 **Viaje a Villa Traful** - La excursión más larga del viaje, un desvío hacia un tranquilo pueblo de la Cordillera. ¡Salir máximo 9 AM!', 
+                            '🔭 **Mirador del Viento** - Una parada obligatoria con vistas espectaculares del Lago Traful y las montañas.', 
+                            '🚤 **Bosque Sumergido (Opcional)** - Visita (si hay navegación) este fenómeno natural de árboles petrificados bajo el agua.', 
+                            '🏞️ **Paseo por el Muelle** - Visita la pequeña villa, su costanera y las orillas del lago. **Almuerzo:** El pueblo tiene pequeños restaurantes.',
+                            '↩️ **Regreso a Bariloche** - Vuelta completa. **Regreso Temprano (22:00h):** Iniciar el regreso a más tardar a las 17:30h - 18:00h.'
+                        ] 
+                    },
+                    // DÍA 6: VIE 12 - PARTIDA (Actividades del antiguo VIE 12, ajustadas)
+                    { 
+                        fecha: 'VIE 12', titulo: 'Día Libre y Partida', icon: 'plane-takeoff', color: 'bg-teal-100 text-teal-600', open: false, 
+                        actividades: [
+                            '🛍️ **Mañana Libre y Compras** - Compras finales de chocolates y recuerdos en el Centro Cívico.', 
+                            '10:00 🎒 **Check-out Cabaña** - Dejar la cabaña y cargar el equipaje en el auto. Hora límite de check-out estándar.', 
+                            '🍽️ **Almuerzo antes de Partir** - Almuerzo en Dina Huapi o cerca del aeropuerto para optimizar la ruta.', 
+                            '18:00 🚙 **Devolución de Auto** - Entrega del coche Hertz en el aeropuerto. **Hora Límite: 18:00h.**',
+                            '20:30 ✈️ **Vuelo de Regreso** - Traslado a la zona de embarque. Vuelo AR 1685 a las 20:30h.'
+                        ] 
+                    }
+                ],
+                // NUEVA DATA PARA INFO
+                travelersPowers: {
+                    // CLAVE UNIFICADA: 'Romi'
+                    Romi: {
+                        titulo: "La Telescópica 🦾",
+                        superpoder: "El Estiramiento Cuántico de Alcance.",
+                        // TEXTO UNIFICADO: 'Romi'
+                        descripcion: "Romi es la cazadora silenciosa. Su poder reside en la anulación de la distancia. No importa cuán denso sea el grupo humano, cuán alto esté el estante o cuán lejos el último bocado de queso, sus extremidades superiores se extienden y se retraen con una elasticidad digna de un mutante de cómic. Ella no se mueve sino que obliga al espacio a acercarle el botín. Es una depredadora que opera sin esfuerzo visible recolectando su presa con una precisión quirúrgica que deja a todos preguntándose: \"¿Cómo lo agarró desde allí?\""
+                    },
+                    Albert: {
+                        titulo: "Doble-A (Albert Ambidextro) 😈",
+                        superpoder: "La Anulación del Criterio Moral de la Obtención.",
+                        descripcion: "Albert es la encarnación de la impunidad. Domina la dualidad: en Modo Monje puede sufrir en silencio sin pedir nada, acumulando energía para el asalto final. Pero en Modo Fantasma, activa su aura de \"Comensal Autorizado Universal\". Se sirve el doble, agarra el trozo más grande o arrebata un snack del lado sin pedir permiso, todo con una convicción tan absoluta que paraliza la capacidad de reacción o queja de quienes lo rodean. Su poder no es el sigilo, sino la certeza inquebrantable de que nadie lo detendrá."
+                    },
+                    Ali: {
+                        titulo: "El Venezolano con hambre 🥺",
+                        superpoder: "La Proyección de Lástima Irresistible con Raíces Nacionales.",
+                        descripcion: "Ali es el maestro de la supervivencia pasiva y el estratega emocional. Se posiciona estratégicamente cerca del manjar y activa la Cara de Perro Mojado con Título Universitario Nivel Dios canalizando una onda de necesidad que trasciende lo personal. Su sola estampa evoca un sentido de ayuda humanitaria en el donante. La gente no le da comida por lástima sino para \"hacer su parte por Venezuela\" y aliviar la presión psíquica que emana. No pide; simplemente existe con urgencia. El comestible que recibe es una obligación moral, no una donación."
+                    },
+                    Haydee: {
+                        titulo: "La Diplomática👑",
+                        superpoder: "El Engaño de la Conexión Humana.",
+                        descripcion: "Haydee es la ingeniera social del banquete. Ella no compite por la comida, sino que la negocia a través del arte del rapport. Su labia es su arma: entabla conversaciones profundas y halagadoras con el dueño del stand o el anfitrión transformando la transacción alimentaria en un regalo de amistad genuino. Se va con la porción extra, el mejor corte o un bonus track de postre, dejando al proveedor con la sensación de haber encontrado a su nuevo mejor amigo. Para Haydee la comida es el trofeo secundario a su inigualable habilidad para la charla."
+                    }
+                },
+                selectedPower: null,
+                // NUEVA DATA PARA ACORDEÓN DE INFO
+                infoSections: {
+                    cabaña: { open: false },
+                    auto: { open: false },
+                    ida: { open: false },
+                    vuelta: { open: false }
+                },
+
+                initApp() {
+                    if (!db) {
+                        alert("⚠️ Error: Firebase no se pudo inicializar. Revisa la consola para más detalles.");
+                        return;
+                    }
+                    this.checkBirthday();
+                    this.escucharGastos();
+                },
+
+                showNotification(message) {
+                    this.notification = message;
+                    setTimeout(() => {
+                        this.notification = null;
+                    }, 3000); 
+                },
+                
+                showPower(person) {
+                    this.selectedPower = this.travelersPowers[person];
+                    // Asegura que el scroll se haga después de que Alpine actualice la vista
+                    setTimeout(() => {
+                        document.getElementById('power-detail').scrollIntoView({ behavior: 'smooth', block: 'start' });
+                    }, 50);
+                },
+
+
+                escucharGastos() {
+                    this.loading = true;
+                    db.collection(EXPENSE_COLLECTION).onSnapshot((querySnapshot) => {
+                        this.gastos = [];
+                        querySnapshot.forEach((doc) => {
+                            let data = doc.data();
+                            let fecha = data.fecha ? data.fecha.toDate() : new Date();
+                            this.gastos.push({ id: doc.id, ...data, fechaObj: fecha });
+                        });
+                        
+                        this.gastos.sort((a, b) => b.fechaObj - a.fechaObj);
+                        
+                        this.loading = false;
+                    }, (error) => {
+                        console.error("Error leyendo la colección de gastos:", error);
+                        this.loading = false;
+                    });
+                },
+
+                guardarGasto() {
+                    if (!this.nuevoGasto.concepto || !this.nuevoGasto.monto) return alert("Faltan datos");
+                    this.loading = true;
+
+                    const dataToSave = {
+                        concepto: this.nuevoGasto.concepto,
+                        monto: Number(this.nuevoGasto.monto),
+                        pagador: this.nuevoGasto.pagador
+                    };
+
+                    const operacion = this.gastoEditandoId 
+                        ? db.collection(EXPENSE_COLLECTION).doc(this.gastoEditandoId).update(dataToSave)
+                        : db.collection(EXPENSE_COLLECTION).add({
+                            ...dataToSave,
+                            fecha: firebase.firestore.FieldValue.serverTimestamp()
+                          });
+
+                    operacion.then(() => {
+                        this.limpiarFormulario();
+                        this.showNotification(this.gastoEditandoId ? "¡Gasto actualizado! 📝" : "¡Gasto guardado! ✅");
+                    }).catch(err => {
+                        alert("Error al guardar: " + err.message);
+                        this.loading = false;
+                    });
+                },
+
+                cargarEdicion(gasto) {
+                    this.nuevoGasto = { 
+                        concepto: gasto.concepto, 
+                        monto: gasto.monto, 
+                        pagador: gasto.pagador 
+                    };
+                    this.gastoEditandoId = gasto.id;
+                    document.getElementById('form-gastos').scrollIntoView({ behavior: 'smooth' });
+                },
+
+                limpiarFormulario() {
+                    this.nuevoGasto = { concepto: '', monto: '', pagador: 'Ali' }; 
+                    this.gastoEditandoId = null;
+                    this.loading = false;
+                },
+
+                borrarGastoFirestore(id) {
+                    if (confirm("¿Seguro que quieres borrar este gasto?")) {
+                        db.collection(EXPENSE_COLLECTION).doc(id).delete()
+                            .then(() => this.showNotification("Gasto eliminado 🗑️"))
+                            .catch(err => alert("Error: " + err.message));
+                    }
+                },
+
+                async resetearTodo() {
+                    if(confirm("⚠️ ¿BORRAR TODOS LOS GASTOS?")) {
+                        if(confirm("Confirma por segunda vez: ¿Borrar todo?")) {
+                            this.loading = true;
+                            const snapshot = await db.collection(EXPENSE_COLLECTION).get();
+                            const batch = db.batch();
+                            snapshot.docs.forEach((doc) => batch.delete(doc.ref));
+                            await batch.commit();
+                            this.loading = false;
+                            this.showNotification("Contabilidad reseteada 🧹");
+                        }
+                    }
+                },
+
+                get totalGastado() { return this.gastos.reduce((sum, g) => sum + (g.monto || 0), 0); },
+                
+                getBalance(persona) {
+                    const pagado = this.gastos.filter(g => g.pagador === persona).reduce((sum, g) => sum + (g.monto || 0), 0);
+                    const gastoEsperado = this.totalGastado / PERSONAS.length; 
+                    return pagado - gastoEsperado;
+                },
+
+                get liquidaciones() {
+                    const balances = PERSONAS.map(p => ({
+                        persona: p,
+                        saldo: this.getBalance(p)
+                    })).filter(b => Math.abs(b.saldo) > 0.01); 
+
+                    if (balances.length === 0) return [];
+
+                    let acreedores = balances.filter(b => b.saldo > 0).sort((a, b) => b.saldo - a.saldo);
+                    let deudores = balances.filter(b => b.saldo < 0).sort((a, b) => a.saldo - b.saldo);
+                    
+                    const pagos = [];
+
+                    while (acreedores.length > 0 && deudores.length > 0) {
+                        let acreedor = acreedores[0];
+                        let deudor = deudores[0];
+
+                        let monto = Math.min(acreedor.saldo, Math.abs(deudor.saldo));
+
+                        pagos.push({
+                            paga: deudor.persona,
+                            recibe: acreedor.persona,
+                            monto: monto
+                        });
+
+                        acreedor.saldo -= monto;
+                        deudor.saldo += monto;
+
+                        if (Math.abs(acreedor.saldo) < 0.01) acreedores.shift(); else acreedores[0] = acreedor;
+                        if (Math.abs(deudor.saldo) < 0.01) deudores.shift(); else deudores[0] = deudor;
+                    }
+
+                    return pagos;
+                },
+
+                getColorClass(persona) {
+                    return PERSONA_COLORS[persona] ? PERSONA_COLORS[persona].background : 'bg-gray-500';
+                },
+                getTextColorClass(persona) {
+                    return PERSONA_COLORS[persona] ? PERSONA_COLORS[persona].text : 'text-gray-600';
+                },
+
+                checkBirthday() {
+                    const today = new Date();
+                    // LÓGICA DE CUMPLEAÑOS ACTUALIZADA AL DÍA 10 DE DICIEMBRE (MES 11)
+                    if (today.getDate() === 10 && today.getMonth() === 11) {
+                        this.isBirthday = true;
+                        setTimeout(() => confetti({ particleCount: 150, spread: 70, origin: { y: 0.6 } }), 1000);
+                    }
+                },
+                
+                formatoDinero(v) { return Number(Math.abs(v)).toLocaleString('es-AR', {minimumFractionDigits: 0, maximumFractionDigits: 0}); },
+                formatoFecha(d) { 
+                    const date = d.toDate ? d.toDate() : d;
+                    return date.toLocaleDateString('es-AR', {day:'numeric', month:'short'}); 
+                }
+            }));
+        });
+    </script>
+    <script src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+</head>
+<body x-data="appData" x-init="initApp()" :class="isBirthday ? 'birthday-mode' : ''" x-cloak class="pb-28">
+
+    <!-- NOTIFICACIÓN FLOTANTE (TOAST) -->
+    <div x-show="notification" 
+         x-transition:enter="transition ease-out duration-300"
+         x-transition:enter-start="opacity-0 -translate-y-4"
+         x-transition:enter-end="opacity-100 translate-y-0"
+         x-transition:leave="transition ease-in duration-200"
+         x-transition:leave-start="opacity-100 translate-y-0"
+         x-transition:leave-end="opacity-0 -translate-y-4"
+         class="fixed top-6 left-1/2 transform -translate-x-1/2 bg-emerald-500 text-white px-6 py-3 rounded-full shadow-lg z-[100] flex items-center gap-2 font-bold text-sm pointer-events-none w-max">
+        <i class="ph-bold ph-check-circle text-lg"></i>
+        <span x-text="notification"></span>
+    </div>
+
+    <!-- HERO SECTION -->
+    <div class="relative h-72 w-full overflow-hidden rounded-b-[2.5rem] shadow-2xl shadow-blue-200/50">
+        <img src="https://i.postimg.cc/y1W14GJz/gemini1.png" class="w-full h-full object-cover object-center transform scale-105" alt="Nuestro Viaje">
+        <div class="absolute bottom-0 left-0 w-full p-8 bg-gradient-to-t from-teal-900/90 via-teal-900/40 to-transparent text-white">
+            <div class="flex items-center gap-2 mb-2">
+                <span class="bg-white/20 backdrop-blur-md px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-widest border border-white/20">7-12 Dic</span>
+                <span class="text-xs font-medium text-teal-100">Argentina 🇦🇷</span>
+            </div>
+            <h1 class="text-4xl font-extrabold leading-tight tracking-tight drop-shadow-lg">Bariloche<br><span class="text-teal-300">Squad 2025</span></h1>
+        </div>
+        <div x-show="loading" class="absolute top-4 right-4 bg-white/30 backdrop-blur-md rounded-full p-2 border border-white/20">
+            <div class="loader border-white border-t-teal-300"></div>
+        </div>
+    </div>
+
+    <!-- MAIN CONTENT -->
+    <main class="px-5 pt-8 max-w-lg mx-auto relative -mt-4">
+
+        <!-- AVISO CUMPLEAÑOS -->
+        <div x-show="isBirthday" x-transition class="bg-gradient-to-r from-pink-500 via-rose-500 to-orange-400 rounded-3xl p-6 shadow-xl shadow-pink-200/50 text-white text-center mb-8 relative overflow-hidden transform hover:scale-[1.02] transition duration-300">
+            <div class="relative z-10">
+                <h2 class="text-2xl font-bold">🎂 ¡Feliz Cumple Haydee!</h2>
+                <p class="opacity-90 text-sm mt-1">Hoy se brinda fuerte🥂</p>
+            </div>
+            <i class="ph-fill ph-confetti absolute top-0 right-0 text-9xl text-white opacity-10 rotate-12 -mr-4 -mt-4"></i>
+        </div>
+
+        <!-- TAB ITINERARIO (ACTUALIZADO) -->
+        <div x-show="tab === 'itinerario'" x-transition:enter="transition ease-out duration-300 transform" x-transition:enter-start="opacity-0 translate-y-4">
+            <div class="flex justify-between items-end mb-5 px-1">
+                <h2 class="text-teal-900 font-bold text-xl">Plan de Ruta</h2>
+                <span class="text-xs text-teal-600 font-medium bg-teal-50 px-3 py-1 rounded-full">6 Días</span>
+            </div>
+            <div class="space-y-4">
+                <template x-for="(dia, index) in itinerario" :key="index">
+                    <div class="card-vacation p-5 relative overflow-hidden active:scale-[0.98] transition-all duration-200" @click="dia.open = !dia.open">
+                        <div class="absolute left-0 top-0 bottom-0 w-1.5" :class="dia.color.replace('text', 'bg').replace('100', '500')"></div>
+                        <div class="flex items-center gap-4 relative z-10 pl-2">
+                            <div class="w-12 h-12 rounded-2xl flex items-center justify-center text-2xl shadow-sm" :class="dia.color"><i :class="'ph-duotone ph-' + dia.icon"></i></div>
+                            <div class="flex-1">
+                                <p class="text-[10px] font-bold text-gray-400 uppercase tracking-wider" x-text="dia.fecha"></p>
+                                <h3 class="text-lg font-bold text-gray-800 leading-tight" x-text="dia.titulo"></h3>
+                            </div>
+                            <div class="w-8 h-8 rounded-full bg-gray-50 flex items-center justify-center">
+                                <i class="ph-bold ph-caret-down text-gray-400 transition-transform duration-300" :class="dia.open ? 'rotate-180 text-teal-500' : ''"></i>
+                            </div>
+                        </div>
+                        <div :class="dia.open ? 'accordion-content open' : 'accordion-content'">
+                            <div class="pl-4 border-l-2 border-dashed border-gray-100 ml-8 mt-2 space-y-3">
+                                <template x-for="act in dia.actividades">
+                                    <div class="flex items-start gap-2">
+                                        <div class="w-1.5 h-1.5 rounded-full bg-teal-300 mt-1.5 flex-shrink-0"></div>
+                                        <p class="text-sm text-gray-600 leading-relaxed font-medium" x-text="act"></p>
+                                    </div>
+                                </template>
+                            </div>
+                        </div>
+                    </div>
+                </template>
+            </div>
+        </div>
+
+        <!-- TAB GASTOS (NUEVO DISEÑO GLASSMORPHISM) -->
+        <div x-show="tab === 'gastos'" x-transition:enter="transition ease-out duration-300 transform" x-transition:enter-start="opacity-0 translate-y-4" class="relative -mx-5 -my-8 bg-bariloche-gastos min-h-screen">
+            
+            <div class="min-h-screen flex flex-col items-center justify-start p-4 bg-gradient-to-b from-slate-900/60 via-slate-800/40 to-slate-900/60 backdrop-blur-[2px]">
+                
+                <!-- Header (Cambiado para que se integre en la App) -->
+                <header class="w-full max-w-md text-center text-white mb-8 mt-6">
+                    <h1 class="text-4xl font-bold drop-shadow-lg tracking-tight">💰 Contabilidad</h1>
+                    <div class="flex justify-center gap-2 mt-2 text-sm font-medium opacity-90">
+                        <span class="bg-white/20 px-3 py-1 rounded-full backdrop-blur-sm">Compartida</span>
+                        <span class="bg-white/20 px-3 py-1 rounded-full backdrop-blur-sm">4 Personas</span>
+                    </div>
+                </header>
+
+                <div class="w-full max-w-md space-y-6">
+
+                    <!-- Add Expense Form -->
+                    <div id="form-gastos" class="glass-panel rounded-3xl p-6 relative overflow-hidden group border-l-4" :class="gastoEditandoId ? 'border-amber-400 ring-2 ring-amber-100' : 'border-l-transparent'">
+                        
+                        <div class="absolute -top-10 -right-10 w-32 h-32 bg-blue-400/20 rounded-full blur-2xl group-hover:bg-blue-400/30 transition-all"></div>
+
+                        <h2 class="text-xl font-bold mb-5 flex items-center gap-2 text-slate-800 relative z-10">
+                            <span class="bg-cyan-600 text-white w-8 h-8 rounded-full flex items-center justify-center text-lg shadow-md"><i :class="gastoEditandoId ? 'ph-bold ph-pencil-simple' : 'ph-bold ph-plus'"></i></span>
+                            <span x-text="gastoEditandoId ? 'Editando Gasto' : 'Cargar Gasto'"></span>
+                        </h2>
+
+                        <form @submit.prevent="guardarGasto()" class="space-y-4 relative z-10">
+                            
+                            <!-- Who Paid -->
+                            <div>
+                                <label class="block text-xs font-bold text-slate-500 uppercase mb-2 tracking-wider">¿Quién pagó?</label>
+                                <div class="grid grid-cols-4 gap-2">
+                                    <!-- Albert (Hombre - Azul) -->
+                                    <label class="cursor-pointer relative">
+                                        <input type="radio" name="payer" value="Albert" x-model="nuevoGasto.pagador" class="peer user-radio sr-only" required>
+                                        <div class="rounded-xl border-2 border-transparent peer-checked:border-sky-500 bg-white/50 p-2 text-center transition-all hover:bg-white flex flex-col items-center gap-1">
+                                            <div class="w-8 h-8 rounded-full text-white flex items-center justify-center font-bold text-xs shadow-sm" :class="getColorClass('Albert')">A</div>
+                                            <span class="text-[10px] font-semibold text-slate-600">Albert</span>
+                                        </div>
+                                    </label>
+                                    <!-- Haydee (Mujer - Fucsia/Violeta) -->
+                                    <label class="cursor-pointer relative">
+                                        <input type="radio" name="payer" value="Haydee" x-model="nuevoGasto.pagador" class="peer user-radio sr-only">
+                                        <div class="rounded-xl border-2 border-transparent peer-checked:border-fuchsia-500 bg-white/50 p-2 text-center transition-all hover:bg-white flex flex-col items-center gap-1">
+                                            <div class="w-8 h-8 rounded-full text-white flex items-center justify-center font-bold text-xs shadow-sm" :class="getColorClass('Haydee')">H</div>
+                                            <span class="text-[10px] font-semibold text-slate-600">Haydee</span>
+                                        </div>
+                                    </label>
+                                    <!-- Romi (Mujer - Rosa/Coral) -->
+                                    <label class="cursor-pointer relative">
+                                        <input type="radio" name="payer" value="Romi" x-model="nuevoGasto.pagador" class="peer user-radio sr-only">
+                                        <div class="rounded-xl border-2 border-transparent peer-checked:border-rose-500 bg-white/50 p-2 text-center transition-all hover:bg-white flex flex-col items-center gap-1">
+                                            <div class="w-8 h-8 rounded-full text-white flex items-center justify-center font-bold text-xs shadow-sm" :class="getColorClass('Romi')">R</div>
+                                            <span class="text-[10px] font-semibold text-slate-600">Romi</span>
+                                        </div>
+                                    </label>
+                                    <!-- Ali (Hombre - Verde/Teal) -->
+                                    <label class="cursor-pointer relative">
+                                        <input type="radio" name="payer" value="Ali" x-model="nuevoGasto.pagador" class="peer user-radio sr-only">
+                                        <div class="rounded-xl border-2 border-transparent peer-checked:border-emerald-500 bg-white/50 p-2 text-center transition-all hover:bg-white flex flex-col items-center gap-1">
+                                            <div class="w-8 h-8 rounded-full text-white flex items-center justify-center font-bold text-xs shadow-sm" :class="getColorClass('Ali')">A</div>
+                                            <span class="text-[10px] font-semibold text-slate-600">Ali</span>
+                                        </div>
+                                    </label>
+                                </div>
+                            </div>
+
+                            <!-- Description & Amount Row -->
+                            <div class="flex gap-3">
+                                <div class="flex-1">
+                                    <label class="block text-xs font-bold text-slate-500 uppercase mb-1 tracking-wider">¿Qué?</label>
+                                    <input type="text" x-model="nuevoGasto.concepto" placeholder="Ej: Cena, Ski" class="custom-input w-full rounded-xl p-3 text-sm focus:outline-none placeholder-slate-400 font-medium" required>
+                                </div>
+                                <div class="w-1/3">
+                                    <label class="block text-xs font-bold text-slate-500 uppercase mb-1 tracking-wider">$$$</label>
+                                    <input type="number" x-model.number="nuevoGasto.monto" placeholder="0" step="0.01" min="0" class="custom-input w-full rounded-xl p-3 text-sm focus:outline-none font-bold text-slate-700" required>
+                                </div>
+                            </div>
+
+                            <div class="flex gap-2">
+                                <button type="submit" 
+                                    class="flex-1 text-white font-bold py-3.5 px-4 rounded-xl shadow-lg transform active:scale-[0.98] transition-all flex justify-center items-center gap-2 mt-2"
+                                    :class="gastoEditandoId ? 'bg-amber-500 shadow-amber-900/20 hover:bg-amber-400' : 'bg-slate-900 shadow-slate-900/20 hover:bg-slate-800'">
+                                    <span x-text="gastoEditandoId ? 'Actualizar Gasto' : 'Guardar'"></span>
+                                    <i :class="gastoEditandoId ? 'ph-bold ph-arrows-clockwise' : 'ph-bold ph-arrow-right'"></i>
+                                </button>
+                                <button x-show="gastoEditandoId" @click.prevent="limpiarFormulario()" 
+                                    class="bg-red-500/80 text-white font-bold py-3.5 px-4 rounded-xl shadow-lg shadow-red-900/20 transform active:scale-[0.98] transition-all hover:bg-red-400 flex justify-center items-center gap-2 mt-2">
+                                    <i class="ph-bold ph-x"></i>
+                                </button>
+                            </div>
+                        </form>
+                    </div>
+
+                    <!-- Balances Card -->
+                    <div class="glass-panel rounded-3xl p-6 relative overflow-hidden">
+                        <h2 class="text-xl font-bold mb-5 flex items-center gap-2 text-slate-800 relative z-10">
+                            <span class="bg-cyan-600 text-white w-8 h-8 rounded-full flex items-center justify-center text-lg shadow-md"><i class="ph-fill ph-scales"></i></span>
+                            Balance General
+                        </h2>
+
+                        <!-- Total Gastado -->
+                        <div class="bg-slate-800/90 p-4 rounded-xl text-white shadow-xl mb-6">
+                            <p class="text-xs font-medium opacity-80 uppercase tracking-wider">TOTAL GRUPAL</p>
+                            <h3 class="text-3xl font-extrabold">$ <span x-text="formatoDinero(totalGastado)"></span></h3>
+                        </div>
+
+                        <!-- Balance por Persona -->
+                        <div class="space-y-3">
+                            <template x-for="p in ['Albert', 'Haydee', 'Romi', 'Ali']">
+                                <div class="flex justify-between items-center bg-white/50 p-3 rounded-lg transition-all"
+                                    :class="getBalance(p) >= 0 ? 'border-l-4 border-emerald-500' : 'border-l-4 border-red-500'">
+                                    <span class="font-semibold text-slate-700" x-text="p"></span>
+                                    <span class="font-bold text-sm"
+                                        :class="getBalance(p) >= 0 ? 'text-emerald-700' : 'text-red-700'"
+                                        x-text="getBalance(p) >= 0 ? '+ $' + formatoDinero(getBalance(p)) : '- $' + formatoDinero(Math.abs(getBalance(p)))">
+                                    </span>
+                                </div>
+                            </template>
+                        </div>
+                    </div>
+
+                    <!-- QUIÉN DEBE A QUIÉN (NUEVO MÓDULO) -->
+                    <div class="glass-panel rounded-3xl p-6 relative overflow-hidden">
+                        <h2 class="text-xl font-bold mb-5 flex items-center gap-2 text-slate-800 relative z-10">
+                            <span class="bg-amber-600 text-white w-8 h-8 rounded-full flex items-center justify-center text-lg shadow-md"><i class="ph-fill ph-hand-coins"></i></span>
+                            ¿Quién le debe a quién?
+                        </h2>
+
+                        <div x-show="liquidaciones.length === 0" class="text-center py-4 text-slate-500 opacity-70">
+                            <i class="ph-duotone ph-check-circle text-2xl mb-2 text-emerald-500"></i>
+                            <p class="text-sm font-semibold">Cuentas saldadas. ¡A disfrutar!</p>
+                        </div>
+
+                        <div x-show="liquidaciones.length > 0" class="space-y-4">
+                            <template x-for="pago in liquidaciones" :key="pago.paga + pago.recibe">
+                                <div class="flex items-center justify-between p-3 bg-white/70 rounded-xl shadow-sm">
+                                    <div class="flex items-center gap-2">
+                                        <span class="text-sm font-semibold text-slate-700" x-text="pago.paga"></span>
+                                        <i class="ph-bold ph-arrow-right text-sm text-red-500"></i>
+                                        <span class="text-sm font-semibold text-emerald-700" x-text="pago.recibe"></span>
+                                    </div>
+                                    <span class="font-extrabold text-sm text-slate-800 bg-red-100 px-3 py-1 rounded-full">
+                                        $ <span x-text="formatoDinero(pago.monto)"></span>
+                                    </span>
+                                </div>
+                            </template>
+                            <p class="text-xs text-slate-500 pt-2 border-t border-gray-200">Estos son los pagos mínimos necesarios para liquidar todas las cuentas.</p>
+                        </div>
+                    </div>
+
+                    <!-- Expense List -->
+                    <div class="glass-panel rounded-3xl p-6">
+                        <h2 class="text-xl font-bold mb-5 flex items-center gap-2 text-slate-800">
+                            <span class="bg-rose-600 text-white w-8 h-8 rounded-full flex items-center justify-center text-lg shadow-md"><i class="ph-fill ph-list-checks"></i></span>
+                            Movimientos
+                        </h2>
+
+                        <div class="space-y-3">
+                            <template x-for="gasto in gastos" :key="gasto.id">
+                                <div class="flex justify-between items-center bg-white/60 p-3 rounded-xl hover:bg-white transition-all group">
+                                    <div class="flex items-center gap-3">
+                                        <!-- Círculo con la inicial del pagador (Texto BLANCO) -->
+                                        <div class="w-8 h-8 rounded-full flex items-center justify-center text-xs font-bold text-white shadow-md"
+                                            :class="getColorClass(gasto.pagador)" x-text="gasto.pagador.substring(0,1)"></div>
+                                        <div>
+                                            <p class="font-semibold text-slate-700 text-sm" x-text="gasto.concepto"></p>
+                                            <div class="flex items-center gap-1">
+                                                <!-- Nombre del pagador con su color de texto asignado (Texto de COLOR) -->
+                                                <span class="text-[10px] font-bold" :class="getTextColorClass(gasto.pagador)" x-text="gasto.pagador"></span>
+                                                <span class="text-[10px] text-slate-500">•</span>
+                                                <span class="text-[10px] text-slate-500" x-text="formatoFecha(gasto.fechaObj)"></span>
+                                            </div>
+                                        </div>
+                                    </div>
+                                    <div class="text-right">
+                                        <p class="font-bold text-slate-800 text-sm">$<span x-text="formatoDinero(gasto.monto)"></span></p>
+                                        <div class="flex justify-end gap-2 mt-1 opacity-0 group-hover:opacity-100 transition-opacity">
+                                            <button @click="cargarEdicion(gasto)" class="text-[10px] text-amber-500 font-bold hover:text-amber-700 transition">Editar</button>
+                                            <button @click="borrarGastoFirestore(gasto.id)" class="text-[10px] text-red-500 font-bold hover:text-red-700 transition">Borrar</button>
+                                        </div>
+                                    </div>
+                                </div>
+                            </template>
+                            <div x-show="gastos.length === 0" class="text-center py-6 text-slate-500 opacity-70">
+                                <i class="ph-duotone ph-receipt text-2xl mb-2"></i>
+                                <p class="text-sm">Aún no hay movimientos registrados.</p>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Diagnosis and Reset -->
+                    <div class="w-full max-w-md space-y-3 pb-20 pt-4">
+                        <!-- Botón de diagnóstico ELIMINADO -->
+                        <button @click="resetearTodo()" class="w-full bg-red-800/70 hover:bg-red-700 text-white font-bold py-3 rounded-xl text-xs flex justify-center items-center gap-2 shadow-md shadow-red-900/20 transform active:scale-[0.98] transition-all">
+                            <i class="ph-fill ph-trash"></i> ⚠️ Resetear Contabilidad (Borrar Todo)
+                        </button>
+                    </div>
+
+                </div>
+            </div>
+        </div>
+
+        <!-- TAB INFO (ACTUALIZADA) -->
+        <div x-show="tab === 'info'" x-transition:enter="transition ease-out duration-300 transform" x-transition:enter-start="opacity-0 translate-y-4" class="space-y-5">
+            
+            <!-- Superpoderes de Viajeros -->
+            <div class="card-vacation p-6">
+                <div class="flex items-center gap-4 mb-5 pb-4 border-b border-gray-100">
+                    <div class="bg-indigo-100 w-12 h-12 rounded-2xl flex items-center justify-center text-indigo-500 shadow-sm"><i class="ph-duotone ph-mask-happy text-2xl"></i></div>
+                    <div><h3 class="font-bold text-gray-800">Superpoderes del Squad</h3><p class="text-xs text-gray-400 font-medium">Conoce las habilidades únicas de cada uno</p></div>
+                </div>
+                
+                <!-- Botones de Personas -->
+                <div class="grid grid-cols-4 gap-2 mb-4">
+                    <template x-for="p in PERSONAS">
+                        <button @click="showPower(p)" 
+                            class="flex flex-col items-center p-2 rounded-xl text-xs font-bold transition duration-200 shadow-md"
+                            :class="[
+                                getColorClass(p), 
+                                selectedPower && selectedPower.titulo === travelersPowers[p].titulo ? 'ring-2 ring-offset-2 ring-cyan-500 transform scale-105' : 'opacity-80 hover:opacity-100'
+                            ]">
+                            <span class="text-white text-base" x-text="p.substring(0,1)"></span>
+                            <span class="text-white text-[10px] mt-1" x-text="p"></span>
+                        </button>
+                    </template>
+                </div>
+
+                <!-- Detalle del Superpoder Seleccionado -->
+                <div id="power-detail" x-show="selectedPower" x-transition:enter="transition ease-out duration-300" x-transition:enter-start="opacity-0 translate-y-2" x-transition:enter-end="opacity-100 translate-y-0"
+                     class="mt-4 p-4 rounded-xl border-2 border-dashed border-cyan-200 bg-cyan-50">
+                    <h4 class="text-lg font-extrabold mb-1" :class="selectedPower ? getTextColorClass(PERSONAS.find(p => travelersPowers[p].titulo === selectedPower.titulo)) : 'text-slate-800'" x-text="selectedPower ? selectedPower.titulo : ''"></h4>
+                    <p class="text-xs font-bold text-cyan-600 mb-2 uppercase tracking-wider" x-text="selectedPower ? selectedPower.superpoder : ''"></p>
+                    <p class="text-sm text-gray-700 leading-relaxed" x-text="selectedPower ? selectedPower.descripcion : ''"></p>
+                </div>
+            </div>
+
+            <!-- VUELOS -->
+            <h2 class="text-teal-900 font-bold text-xl px-1">Logística del Viaje</h2>
+
+            <!-- Vuelo de IDA -->
+            <div class="card-vacation p-6 space-y-3" @click="infoSections.ida.open = !infoSections.ida.open">
+                <div class="flex items-center gap-4 relative z-10">
+                    <div class="bg-blue-100 w-12 h-12 rounded-2xl flex items-center justify-center text-blue-500 shadow-sm"><i class="ph-duotone ph-airplane-landing text-2xl"></i></div>
+                    <div class="flex-1">
+                        <h3 class="font-bold text-gray-800 leading-tight">Vuelo de IDA (AR 1682)</h3>
+                        <p class="text-xs text-gray-400 font-medium">Domingo 07/12</p>
+                    </div>
+                    <div class="w-8 h-8 rounded-full bg-gray-50 flex items-center justify-center">
+                        <i class="ph-bold ph-caret-down text-gray-400 transition-transform duration-300" :class="infoSections.ida.open ? 'rotate-180 text-teal-500' : ''"></i>
+                    </div>
+                </div>
+                <div :class="infoSections.ida.open ? 'accordion-content open' : 'accordion-content'">
+                    <div class="relative pt-4 border-t border-gray-100 mt-2">
+                        <div class="absolute top-1/2 left-0 w-full h-0.5 bg-gray-100 -z-10"></div>
+                        <div class="flex justify-between items-center">
+                            <div class="bg-white p-2 border border-gray-100 rounded-xl text-center min-w-[80px]"><p class="text-[10px] text-gray-400 font-bold">AEP</p><p class="text-xl font-black text-gray-800">19:45</p></div>
+                            <div class="bg-blue-50 text-blue-500 p-2 rounded-full border-4 border-white shadow-sm"><i class="ph-fill ph-airplane"></i></div>
+                            <div class="bg-white p-2 border border-gray-100 rounded-xl text-center min-w-[80px]"><p class="text-[10px] text-gray-400 font-bold">BRC</p><p class="text-xl font-black text-gray-800">22:10</p></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Vuelo de VUELTA -->
+            <div class="card-vacation p-6 space-y-3" @click="infoSections.vuelta.open = !infoSections.vuelta.open">
+                <div class="flex items-center gap-4 relative z-10">
+                    <div class="bg-teal-100 w-12 h-12 rounded-2xl flex items-center justify-center text-teal-500 shadow-sm"><i class="ph-duotone ph-airplane-takeoff text-2xl"></i></div>
+                    <div class="flex-1">
+                        <h3 class="font-bold text-gray-800 leading-tight">Vuelo de VUELTA (AR 1685)</h3>
+                        <p class="text-xs text-gray-400 font-medium">Viernes 12/12</p>
+                    </div>
+                    <div class="w-8 h-8 rounded-full bg-gray-50 flex items-center justify-center">
+                        <i class="ph-bold ph-caret-down text-gray-400 transition-transform duration-300" :class="infoSections.vuelta.open ? 'rotate-180 text-teal-500' : ''"></i>
+                    </div>
+                </div>
+                <div :class="infoSections.vuelta.open ? 'accordion-content open' : 'accordion-content'">
+                    <div class="relative pt-4 border-t border-gray-100 mt-2">
+                        <div class="absolute top-1/2 left-0 w-full h-0.5 bg-gray-100 -z-10"></div>
+                        <div class="flex justify-between items-center">
+                            <div class="bg-white p-2 border border-gray-100 rounded-xl text-center min-w-[80px]"><p class="text-[10px] text-gray-400 font-bold">BRC</p><p class="text-xl font-black text-gray-800">20:30</p></div>
+                            <div class="bg-teal-50 text-teal-500 p-2 rounded-full border-4 border-white shadow-sm"><i class="ph-fill ph-airplane"></i></div>
+                            <div class="bg-white p-2 border border-gray-100 rounded-xl text-center min-w-[80px]"><p class="text-[10px] text-gray-400 font-bold">AEP</p><p class="text-xl font-black text-gray-800">22:35</p></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- ALQUILER AUTO -->
+            <div class="card-vacation p-6 space-y-3" @click="infoSections.auto.open = !infoSections.auto.open">
+                <div class="flex items-center gap-4 relative z-10">
+                    <div class="bg-cyan-100 w-12 h-12 rounded-2xl flex items-center justify-center text-cyan-500 shadow-sm"><i class="ph-duotone ph-car text-2xl"></i></div>
+                    <div class="flex-1">
+                        <h3 class="font-bold text-gray-800 leading-tight">Alquiler de Auto (Hertz)</h3>
+                        <p class="text-xs text-gray-400 font-medium">Reserva a nombre de Ali Charaima</p>
+                    </div>
+                    <div class="w-8 h-8 rounded-full bg-gray-50 flex items-center justify-center">
+                        <i class="ph-bold ph-caret-down text-gray-400 transition-transform duration-300" :class="infoSections.auto.open ? 'rotate-180 text-teal-500' : ''"></i>
+                    </div>
+                </div>
+                <div :class="infoSections.auto.open ? 'accordion-content open' : 'accordion-content'">
+                    <div class="bg-gray-50 rounded-xl p-4 mt-2 space-y-3 border-t border-gray-100">
+                        <p class="text-sm text-gray-700 font-bold mb-1">Pick Up (07/12)</p>
+                        <div class="flex justify-between text-xs text-gray-600 border-b border-gray-200 pb-2">
+                            <span>Lugar: <strong>Aeropuerto BRC</strong></span>
+                            <span>Hora Estimada: <strong>22:45 hs</strong></span>
+                        </div>
+                        
+                        <p class="text-sm text-gray-700 font-bold mb-1 pt-2">Drop Off (12/12)</p>
+                        <div class="flex justify-between text-xs text-gray-600">
+                            <span>Lugar: <strong>Aeropuerto BRC</strong></span>
+                            <span>Hora Estimada: <strong>18:00 hs</strong></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+
+            <!-- CABAÑA (EXISTENTE) -->
+            <div class="card-vacation p-6 space-y-3" @click="infoSections.cabaña.open = !infoSections.cabaña.open">
+                <div class="flex items-center gap-4 relative z-10">
+                    <div class="bg-orange-100 w-12 h-12 rounded-2xl flex items-center justify-center text-orange-500 shadow-sm"><i class="ph-duotone ph-house-line text-2xl"></i></div>
+                    <div class="flex-1">
+                        <h3 class="font-bold text-gray-800 leading-tight">Cabaña</h3>
+                        <p class="text-xs text-gray-400 font-medium">Nuestra Casa</p>
+                    </div>
+                    <div class="w-8 h-8 rounded-full bg-gray-50 flex items-center justify-center">
+                        <i class="ph-bold ph-caret-down text-gray-400 transition-transform duration-300" :class="infoSections.cabaña.open ? 'rotate-180 text-teal-500' : ''"></i>
+                    </div>
+                </div>
+                <div :class="infoSections.cabaña.open ? 'accordion-content open' : 'accordion-content'">
+                    <div class="bg-gray-50 rounded-xl p-4 mt-2 mb-4">
+                        <p class="text-sm text-gray-700 font-bold mb-1">Alto Arelauquen</p>
+                        <p class="text-xs text-gray-500 flex items-center gap-1"><i class="ph-fill ph-map-pin"></i> Isla Victoria 629, Villa Arelauquen</p>
+                    </div>
+                    <div class="bg-amber-50 text-amber-800 p-4 rounded-xl text-xs flex gap-3 items-start border border-amber-100">
+                        <i class="ph-fill ph-warning-circle text-xl flex-shrink-0 mt-0.5"></i>
+                        <div><span class="font-bold text-sm">Saldo Pendiente</span><p class="mt-1 opacity-90">Recuerden llevar <strong>$150.000</strong> en efectivo para pagar al llegar.</p></div>
+                    </div>
+                    <a href="https://maps.google.com/?q=Alto+Arelauquen+Bariloche" target="_blank" class="mt-4 w-full flex items-center justify-center gap-2 bg-gray-800 text-white py-3 rounded-xl text-xs font-bold hover:bg-black transition"><i class="ph-bold ph-map-trifold"></i> Ver Ubicación</a>
+                </div>
+            </div>
+            
+        </div>
+
+    </main>
+
+    <!-- NAVBAR -->
+    <nav class="fixed bottom-0 left-0 w-full glass-nav pb-safe pt-2 px-6 z-50 rounded-t-[1.5rem]">
+        <div class="flex justify-between items-center max-w-lg mx-auto h-20">
+            <button @click="tab = 'itinerario'" class="flex flex-col items-center gap-1.5 transition duration-300 w-20 group" :class="tab === 'itinerario' ? 'text-teal-600' : 'text-gray-400 hover:text-gray-500'">
+                <div class="p-1.5 rounded-xl transition duration-300" :class="tab === 'itinerario' ? 'bg-teal-100' : 'group-hover:bg-gray-100'"><i class="text-2xl transition-transform duration-300" :class="[tab === 'itinerario' ? 'ph-fill ph-map-trifold scale-110' : 'ph-bold ph-map-trifold']"></i></div>
+                <span class="text-[10px] font-bold">Viaje</span>
+            </button>
+            <button @click="tab = 'gastos'" class="flex flex-col items-center gap-1.5 transition duration-300 w-20 group relative -top-5" :class="tab === 'gastos' ? 'text-white' : 'text-gray-400 hover:text-gray-500'">
+                <div class="p-4 rounded-full transition duration-300 shadow-lg shadow-teal-200" :class="tab === 'gastos' ? 'bg-gradient-to-br from-teal-400 to-blue-500 scale-110' : 'bg-white border border-gray-100 group-hover:bg-gray-50'"><i class="text-2xl" :class="tab === 'gastos' ? 'ph-fill ph-wallet' : 'ph-bold ph-wallet text-gray-600'"></i></div>
+                <span class="text-[10px] font-bold" :class="tab === 'gastos' ? 'text-teal-600 translate-y-2' : ''">Gastos</span>
+            </button>
+            <button @click="tab = 'info'" class="flex flex-col items-center gap-1.5 transition duration-300 w-20 group" :class="tab === 'info' ? 'text-teal-600' : 'text-gray-400 hover:text-gray-500'">
+                <div class="p-1.5 rounded-xl transition duration-300" :class="tab === 'info' ? 'bg-teal-100' : 'group-hover:bg-gray-100'"><i class="text-2xl transition-transform duration-300" :class="[tab === 'info' ? 'ph-fill ph-info scale-110' : 'ph-bold ph-info']"></i></div>
+                <span class="text-[10px] font-bold">Info</span>
+            </button>
+        </div>
+    </nav>
+    <style>.pb-safe { padding-bottom: env(safe-area-inset-bottom, 20px); }</style>
+</body>
+</html>
